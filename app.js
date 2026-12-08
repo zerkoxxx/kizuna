@@ -915,7 +915,7 @@ async function vueReglages() {
       <div class="compte-ligne"><div class="avatar">${fa.avatar ? `<img src="${esc(fa.avatar)}" alt="">` : 'FA'}</div>
         <div><b>FrAnime</b> <span style="color:var(--pale);font-size:12.5px">via Discord</span><br>${fa.connecte ? etat(true, 'Connecté' + (fa.pseudo ? ' · ' + fa.pseudo : '')) : etat(false, fa.session ? 'Session expirée' : 'Pas connecté')}</div>
         ${S.local ? `<button class="btn petit ${fa.connecte ? 'verre' : 'blanc'}" data-act="fa-connexion">${fa.connecte ? 'Rouvrir FrAnime' : 'Se connecter avec Discord'}</button>` : ''}
-        ${S.auto && !fa.connecte ? `<button class="btn petit blanc" data-act="fa-connexion">Se connecter (bêta)</button>` : ''}</div>
+        ${S.auto && !fa.connecte ? `<button class="btn petit blanc" data-act="fa-connexion">Se connecter avec Discord</button>` : ''}</div>
       ${!S.local && !S.auto && !fa.connecte ? '<p style="color:var(--pale);font-size:13px;margin:8px 0 0">La connexion FrAnime (Discord) se fait une seule fois depuis le PC : Réglages → « Se connecter avec Discord ».</p>' : ''}
       ${S.auto && !fa.connecte ? '<p style="color:var(--pale);font-size:13px;margin:8px 0 0">Sans connexion FrAnime, tout marche quand même : ton suivi passe par Kizuna et Anime-Sama.</p>' : ''}
     </div>
