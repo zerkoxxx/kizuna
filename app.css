@@ -70,7 +70,7 @@ svg { width: 1.2em; height: 1.2em; flex: none; }
 .pastille { position: absolute; top: 8px; right: 12px; width: 8px; height: 8px; border-radius: 50%; background: var(--rose); box-shadow: 0 0 0 3px var(--fond); }
 
 main#vue { position: relative; z-index: 1; margin-left: var(--nav); min-height: 100vh; padding-bottom: 60px; }
-.page { animation: entree .45s var(--ease) both; }
+.page { animation: entree .45s var(--ease) backwards; }   /* « both » garderait un transform : les éléments fixes (feuille de filtres) seraient décalés */
 @keyframes entree { from { opacity: 0; transform: translateY(10px); } }
 .conteneur { padding: 0 44px; }
 
@@ -267,10 +267,44 @@ button.chip:hover, a.chip:hover { color: #fff; border-color: var(--ligne2); }
 .champ input { flex: 1; background: none; border: 0; outline: none; font-size: 17px; min-width: 0; }
 .champ input::placeholder { color: var(--pale); }
 .champ kbd { font: 600 12px/1 ui-monospace, monospace; padding: 5px 8px; border-radius: 7px; border: 1px solid var(--ligne2); color: var(--pale); }
-.filtres { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 12px 0 0; }
-.filtres .sepv { width: 1px; background: var(--ligne2); margin: 4px 4px; flex: none; }
+.recherche-ligne { display: flex; gap: 10px; align-items: center; }
+.recherche-ligne .champ { flex: 1; min-width: 0; }
+.bouton-filtres { display: none; height: 56px; border-radius: 18px; padding: 0 16px; gap: 8px; font-size: 15px; flex: none; }
+.bouton-filtres svg { width: 20px; height: 20px; }
+.nb-filtres { min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: var(--rose); color: #fff; font-size: 12.5px; display: grid; place-items: center; }
 .grille { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 26px 16px; padding: 10px 44px 30px; }
 .compte { padding: 4px 44px 0; color: var(--pale); font-size: 13px; }
+
+/* explorer : panneau de filtres (colonne sur PC, feuille plein écran sur téléphone) */
+.explorer { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 26px; padding: 4px 44px 0; align-items: start; }
+.explorer .grille { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); padding: 10px 0 30px; }
+.explorer .compte { padding: 6px 0 0; font-size: 14px; }
+.filtres-panneau {
+  position: sticky; top: 100px; max-height: calc(100vh - 116px); display: flex; flex-direction: column; border-radius: var(--r2);
+  background: linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,.025)); border: 1px solid var(--ligne); overflow: hidden;
+}
+.feuille-tete, .feuille-pied { display: none; }
+.feuille-corps { overflow-y: auto; padding: 20px 18px 22px; scrollbar-width: thin; overscroll-behavior: contain; }
+.f-sec + .f-sec { margin-top: 22px; }
+.f-sec h3 { margin: 0 0 11px; font-size: 12px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--doux); }
+.f-sec h3 small { text-transform: none; letter-spacing: 0; font-weight: 600; font-size: 12px; color: var(--pale); margin-left: 6px; }
+.f-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip.f { height: 40px; padding: 0 15px; font-size: 14.5px; gap: 7px; }
+.chip.f small { font-size: 11.5px; font-weight: 700; opacity: .5; }
+.chip.f.on small { opacity: .6; }
+.chip.exclu { background: rgba(255,92,122,.13); border-color: rgba(255,92,122,.55); color: #ffb3c2; text-decoration: line-through; }
+.actifs, .recents { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 4px; }
+.actifs:empty, .recents:empty { display: none; }
+.recents { padding-bottom: 6px; }
+.recents > span { font-size: 12px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--pale); margin-right: 2px; }
+.pill {
+  height: 34px; padding: 0 12px 0 14px; border-radius: 999px; display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 650;
+  background: #fff; color: #000; transition: .15s;
+}
+.pill span { font-size: 17px; line-height: 1; opacity: .55; }
+.recents .pill, .pill.raz { background: rgba(255,255,255,.08); color: var(--doux); border: 1px solid var(--ligne); padding: 0 14px; }
+.pill:active { transform: scale(.96); }
+.similaires { margin-top: 26px; }
 
 /* ───────── planning ───────── */
 .jours { display: flex; gap: 8px; padding: 10px 44px 18px; overflow-x: auto; scrollbar-width: none; }
@@ -406,6 +440,27 @@ button.chip:hover, a.chip:hover { color: #fff; border-color: var(--ligne2); }
   .grille-eps { grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 8px; }
   .ep { height: 64px; padding: 8px 10px; } .ep b { font-size: 19px; }
   .grille { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 10px; }
+  .explorer { display: block; padding: 0; }
+  .explorer .grille { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 10px; padding: 10px 18px 30px; }
+  .explorer .compte, .actifs, .recents { padding-left: 18px; padding-right: 18px; }
+  .bouton-filtres { display: inline-flex; }
+  .bouton-filtres span { display: none; }
+  .champ .btn span { display: none; }
+  .filtres-panneau {
+    position: fixed; inset: 0; top: 0; z-index: 90; max-height: none; border-radius: 0; border: 0; background: var(--fond);
+    transform: translateY(102%); transition: transform .34s var(--ease); visibility: hidden;
+  }
+  body.feuille-on .filtres-panneau { transform: none; visibility: visible; }
+  body.feuille-on { overflow: hidden; }
+  body.feuille-on #nav { display: none; }
+  .feuille-tete { display: flex; align-items: center; justify-content: space-between; padding: calc(16px + var(--haut)) 18px 6px; }
+  .feuille-tete b { font-size: 26px; font-weight: 850; letter-spacing: -.02em; }
+  .feuille-corps { flex: 1; padding: 12px 18px 24px; -webkit-overflow-scrolling: touch; }
+  .feuille-pied { display: flex; gap: 10px; padding: 12px 18px calc(12px + var(--bas)); border-top: 1px solid var(--ligne); background: rgba(8,8,10,.92); }
+  .feuille-pied .btn { height: 52px; justify-content: center; font-size: 15.5px; }
+  .feuille-pied .btn.blanc { flex: 1; }
+  .chip.f { height: 44px; padding: 0 17px; font-size: 15.5px; }
+  .f-sec h3 { font-size: 12.5px; }
   .legende b { font-size: 13.5px; }
   .entete-page h1 { font-size: 30px; }
   .creneau { grid-template-columns: 54px 110px 1fr; gap: 12px; }

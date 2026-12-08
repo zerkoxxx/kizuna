@@ -35,6 +35,7 @@ const I = (d, extra = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="curre
 const ICO = {
   maison: I('<path d="M3.5 10.2 12 3.5l8.5 6.7V19.5a1 1 0 0 1-1 1H15v-6H9v6H4.5a1 1 0 0 1-1-1z"/>'),
   explorer: I('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>'),
+  filtres: I('<path d="M4 5.5h16l-6.2 7.3v5.6l-3.6 1.9v-7.5z"/>'),
   liste: I('<path d="M6.5 3.5h11a1 1 0 0 1 1 1v16l-6.5-3.8-6.5 3.8v-16a1 1 0 0 1 1-1z"/>'),
   planning: I('<rect x="3.5" y="4.5" width="17" height="16" rx="3"/><path d="M3.5 9.5h17M8 2.8v3.4M16 2.8v3.4"/>'),
   reglages: I('<path d="M4 6.5h9M17 6.5h3M4 12h3M11 12h9M4 17.5h11M19 17.5h1"/><circle cx="15" cy="6.5" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17.5" r="2"/>'),
@@ -68,7 +69,7 @@ const S = {
   local: !!window.KIZUNA_LOCAL, auto: !!window.KIZUNA_AUTONOME, base: '', jeton: '',
   cat: [], parK: new Map(), accueil: null, accueilT: 0, oeuvres: new Map(),
   prefs: Object.assign({ lang: 'vo', source: 'auto', sandbox: true, hote: '', libres: { uqload: true } }, window.KIZUNA_PREFS || JSON.parse(localStorage.getItem('kizuna-prefs') || '{}')),
-  scroll: {}, heroT: null, lecteur: null, explorer: { q: '', genre: '', lang: '', type: '', statut: '', src: '', tri: '' },
+  scroll: {}, heroT: null, lecteur: null, explorer: { q: '', genres: [], sans: [], lang: '', type: '', statut: '', epoque: '', note: '', src: '', suivi: '', tri: '' },
 };
 // mode essai (…/?essai=1#/…) : rien n'est envoyé aux comptes ni à l'historique (tests automatiques)
 const ESSAI = new URLSearchParams(location.search).has('essai');
@@ -198,6 +199,7 @@ function route() {
   const actif = nom === 'accueil' ? '' : nom;
   $$('#nav a.onglet').forEach(a => a.classList.toggle('actif', a.dataset.v === actif));
   clearInterval(S.heroT);
+  document.body.classList.remove('feuille-on');
   ambiance(null);
   if (!S.cat.length && nom !== 'reglages') return vueChargement();
   switch (nom) {
@@ -227,6 +229,7 @@ async function chargerAccueil(force) {
   if (!force && S.accueil && Date.now() - S.accueilT < 60000) return S.accueil;
   S.accueil = await api('/api/accueil');
   S.accueilT = Date.now();
+  if (S.accueil.cat_t && S.catT && S.accueil.cat_t !== S.catT) rechargerCatalogue();
   const nouv = (S.accueil.nouveautes || []).some(n => estSuivi(n.k));
   $$('.pastille-liste').forEach(p => p.hidden = !nouv);
   return S.accueil;
@@ -353,6 +356,19 @@ async function oeuvreCache(k, force) {
   return o;
 }
 
+// œuvres proches : genres en commun (indice de Jaccard) + note, sans la même licence
+function similaires(e, n = 16) {
+  const g = new Set(e.g || []);
+  if (g.size < 2) return [];
+  const racine = t => norm(t).split(' ').find(w => w.length >= 4) || norm(t);
+  const r0 = racine(e.t);
+  return S.cat.filter(x => x.k !== e.k && (x.g || []).length && racine(x.t) !== r0)
+    .map(x => { const c = x.g.filter(y => g.has(y)).length; return [x, c / (g.size + x.g.length - c)]; })
+    .filter(([x, j]) => j >= 0.4 && (x.n || 0) >= 6.8)
+    .map(([x, j]) => [x, j * 10 + (x.n || 0) / 2])
+    .sort((a, b) => b[1] - a[1]).slice(0, n).map(x => x[0]);
+}
+
 /* ───────────── explorer ───────────── */
 function scoreRecherche(e, q, mots) {
   const x = e.x || norm(e.t);
@@ -365,68 +381,151 @@ function scoreRecherche(e, q, mots) {
   else return 0;
   return s + (e.n || 0) / 2 + (e.fa && e.as ? 1 : 0);
 }
+// filtres d'Explorer : [clé, titre, [[valeur, texte, texte court (pastille)]]]
+const FILTRES = [
+  ['tri', 'Trier par', [['', 'Auto'], ['note', 'Mieux notés', 'Tri : notes'], ['recent', 'Mis à jour', 'Tri : mis à jour'], ['annee', 'Plus récents', 'Tri : récents'], ['ancien', 'Plus anciens', 'Tri : anciens'], ['az', 'A → Z', 'Tri : A → Z']]],
+  ['lang', 'Langue', [['', 'Toutes'], ['vo', 'VOSTFR'], ['vf', 'VF']]],
+  ['type', 'Format', [['', 'Tout'], ['serie', 'Séries'], ['film', 'Films'], ['ova', 'OVA / spéciaux', 'OVA'], ['ona', 'Web (ONA)', 'ONA']]],
+  ['statut', 'Statut', [['', 'Tous'], ['encours', 'En cours de diffusion', 'En cours'], ['termine', 'Terminés']]],
+  ['epoque', 'Sortie', [['', 'Toutes'], ['2025', '2025 et +'], ['2020', '2020 – 2024'], ['2010', '2010 – 2019'], ['2000', '2000 – 2009'], ['vieux', 'Avant 2000']]],
+  ['note', 'Note minimum', [['', 'Toutes'], ['7', '★ 7+', 'Note 7+'], ['8', '★ 8+', 'Note 8+'], ['8.5', '★ 8,5+', 'Note 8,5+']]],
+  ['src', 'Site', [['', 'Tous'], ['deux', 'Sur les 2 sites', 'Les 2 sites'], ['fa', 'FrAnime'], ['as', 'Anime-Sama']]],
+  ['suivi', 'Mon suivi', [['', 'Tout'], ['nouveau', 'Jamais commencés', 'Jamais commencés'], ['encours', 'Commencés'], ['liste', 'Dans ma liste']]],
+];
+const formatDe = e => {
+  const f = String(e.f || '').toLowerCase();
+  return /film|movie/.test(f) ? 'film' : /ova|oav|special|spécial/.test(f) ? 'ova' : /^ona/.test(f) ? 'ona' : 'serie';
+};
+const EPOQUES = { 2025: y => y >= 2025, 2020: y => y >= 2020 && y < 2025, 2010: y => y >= 2010 && y < 2020, 2000: y => y >= 2000 && y < 2010, vieux: y => y > 0 && y < 2000 };
 function filtrer() {
   const F = S.explorer;
   const q = norm(F.q), mots = q.split(' ').filter(Boolean);
+  const A = S.accueil || {};
+  const commences = new Set((A.reprendre || []).map(x => x.k)), enListe = new Set((A.liste || []).map(x => x.k));
+  const nmin = parseFloat(F.note) || 0;
   let r = S.cat.filter(e => {
-    if (F.genre && !(e.g || []).includes(F.genre)) return false;
+    const g = e.g || [];
+    if (F.genres.length && !F.genres.every(x => g.includes(x))) return false;
+    if (F.sans.length && F.sans.some(x => g.includes(x))) return false;
     if (F.lang && !(e.l || []).includes(F.lang)) return false;
-    if (F.type === 'film' && !/film|movie/i.test(e.f || '')) return false;
-    if (F.type === 'serie' && /film|movie/i.test(e.f || '')) return false;
+    if (F.type && formatDe(e) !== F.type) return false;
     if (F.statut === 'encours' && !/en cours/.test(e.st || '')) return false;
+    if (F.statut === 'termine' && !/termin/.test(e.st || '')) return false;
+    if (F.epoque && !EPOQUES[F.epoque](e.y || 0)) return false;
+    if (nmin && !((e.n || 0) >= nmin)) return false;
     if (F.src === 'deux' && !(e.fa && e.as)) return false;
     if (F.src === 'fa' && !e.fa) return false;
     if (F.src === 'as' && !e.as) return false;
+    if (F.suivi === 'nouveau' && commences.has(e.k)) return false;
+    if (F.suivi === 'encours' && !commences.has(e.k)) return false;
+    if (F.suivi === 'liste' && !enListe.has(e.k)) return false;
     return true;
   });
   const tri = F.tri || (q ? 'pert' : 'recent');
   if (q) r = r.map(e => [e, scoreRecherche(e, q, mots)]).filter(x => x[1] > 0).map(x => (x[0]._s = x[1], x[0]));
   const cmp = {
     pert: (a, b) => (b._s || 0) - (a._s || 0),
-    note: (a, b) => (b.n || 0) - (a.n || 0),
+    note: (a, b) => (b.n || 0) - (a.n || 0) || (b.u || 0) - (a.u || 0),
     recent: (a, b) => (b.u || 0) - (a.u || 0) || (b.y || 0) - (a.y || 0),
+    annee: (a, b) => (b.y || 0) - (a.y || 0) || (b.n || 0) - (a.n || 0),
+    ancien: (a, b) => (a.y || 9999) - (b.y || 9999) || (b.n || 0) - (a.n || 0),
     az: (a, b) => norm(a.t).localeCompare(norm(b.t)),
   }[tri];
   return r.sort(cmp);
 }
+const etatGenre = g => S.explorer.genres.includes(g) ? 'on' : S.explorer.sans.includes(g) ? 'exclu' : '';
+function htmlFiltres() {
+  const F = S.explorer;
+  const cpt = {};
+  S.cat.forEach(e => (e.g || []).forEach(g => cpt[g] = (cpt[g] || 0) + 1));
+  const genres = Object.entries(cpt).filter(x => x[1] >= 4).sort((a, b) => b[1] - a[1]);
+  const sec = ([cle, titre, vals]) => `<section class="f-sec"><h3>${titre}</h3><div class="f-chips">${vals.map(([v, t]) =>
+    `<button class="chip f ${F[cle] === v ? 'on' : ''}" data-act="filtre" data-cle="${cle}" data-val="${v}">${t}</button>`).join('')}</div></section>`;
+  return sec(FILTRES[0]) + `<section class="f-sec"><h3>Genres <small>1 toucher : avec · 2 : sans</small></h3><div class="f-chips">${genres.map(([g, n]) =>
+    `<button class="chip f ${etatGenre(g)}" data-act="genre" data-v="${esc(g)}">${esc(g)}<small>${n}</small></button>`).join('')}</div></section>`
+    + FILTRES.slice(1).map(sec).join('');
+}
+function nbFiltres() {
+  const F = S.explorer;
+  return F.genres.length + F.sans.length + FILTRES.filter(([c]) => F[c]).length;
+}
+function dessinerActifs() {
+  const F = S.explorer, el = $('#actifs');
+  if (!el) return;
+  const pills = [];
+  F.genres.forEach(g => pills.push(['genre', g, g]));
+  F.sans.forEach(g => pills.push(['genre', g, 'Sans ' + g]));
+  FILTRES.forEach(([c, , vals]) => { if (F[c]) { const v = vals.find(x => x[0] === F[c]); if (v) pills.push([c, '', v[2] || v[1]]); } });
+  el.innerHTML = pills.map(([c, v, t]) => `<button class="pill" data-act="filtre-off" data-cle="${c}" data-v="${esc(v)}">${esc(t)}<span aria-hidden="true">×</span></button>`).join('')
+    + (pills.length > 1 ? '<button class="pill raz" data-act="filtres-raz">Tout effacer</button>' : '');
+  const n = nbFiltres();
+  $$('.nb-filtres').forEach(b => { b.textContent = n || ''; b.hidden = !n; });
+}
+function majFiltres(redessinerPanneau) {
+  if (redessinerPanneau) { const c = $('#filtres .feuille-corps'); if (c) { const y = c.scrollTop; c.innerHTML = htmlFiltres(); c.scrollTop = y; } }
+  dessinerActifs();
+  dessinerResultats();
+}
+// recherches récentes (cet appareil)
+const recherches = () => { try { return JSON.parse(localStorage.getItem('kizuna-recherches') || '[]'); } catch { return []; } };
+function retenirRecherche(q) {
+  q = (q || '').trim();
+  if (q.length < 2) return;
+  localStorage.setItem('kizuna-recherches', JSON.stringify([q, ...recherches().filter(x => norm(x) !== norm(q))].slice(0, 8)));
+}
+function dessinerRecents() {
+  const el = $('#recents');
+  if (!el) return;
+  const r = S.explorer.q ? [] : recherches();
+  el.innerHTML = r.length ? `<span>Récemment</span>${r.map(x => `<button class="pill" data-act="recherche" data-v="${esc(x)}">${esc(x)}</button>`).join('')}<button class="pill raz" data-act="recherches-oublier">Effacer</button>` : '';
+}
 function vueExplorer(params) {
   const F = S.explorer;
   if (params.has('q')) F.q = params.get('q');
-  if (params.has('genre')) F.genre = params.get('genre');
-  const cpt = {};
-  S.cat.forEach(e => (e.g || []).forEach(g => cpt[g] = (cpt[g] || 0) + 1));
-  const genres = Object.entries(cpt).sort((a, b) => b[1] - a[1]).slice(0, 22).map(x => x[0]);
-  const chip = (cle, val, txt) => `<button class="chip ${F[cle] === val ? 'on' : ''}" data-act="filtre" data-cle="${cle}" data-val="${esc(val)}">${txt}</button>`;
+  if (params.has('genre')) { F.genres = [params.get('genre')]; F.sans = []; }
+  if (!S.accueil) chargerAccueil().then(() => { if (S.explorer.suivi && location.hash.startsWith('#/explorer')) dessinerResultats(); }).catch(() => {});
   vue(`
     <div class="entete-page"><h1>Explorer</h1><p>${S.cat.length.toLocaleString('fr')} œuvres · FrAnime + Anime-Sama réunis</p></div>
     <div class="recherche">
-      <label class="champ">${ICO.explorer}<input id="q" type="search" placeholder="Titre, titre japonais, anglais…" value="${esc(F.q)}" autocomplete="off" enterkeyhint="search">
-        <button class="btn petit verre" data-act="hasard" title="Une œuvre au hasard">${ICO.hasard}<span>Au hasard</span></button></label>
-      <div class="filtres">
-        ${chip('lang', '', 'Toutes langues')}${chip('lang', 'vf', 'VF')}${chip('lang', 'vo', 'VOSTFR')}<span class="sepv"></span>
-        ${chip('type', '', 'Tout')}${chip('type', 'serie', 'Séries')}${chip('type', 'film', 'Films')}<span class="sepv"></span>
-        ${chip('statut', '', 'Tous statuts')}${chip('statut', 'encours', 'En cours')}<span class="sepv"></span>
-        ${chip('src', '', 'Toutes sources')}${chip('src', 'deux', 'Sur les 2 sites')}${chip('src', 'fa', 'FrAnime')}${chip('src', 'as', 'Anime-Sama')}<span class="sepv"></span>
-        ${chip('tri', '', 'Tri auto')}${chip('tri', 'note', 'Mieux notés')}${chip('tri', 'recent', 'Récents')}${chip('tri', 'az', 'A → Z')}
+      <div class="recherche-ligne">
+        <label class="champ">${ICO.explorer}<input id="q" type="search" placeholder="${matchMedia('(max-width: 820px)').matches ? 'Rechercher un anime…' : 'Titre, titre japonais, anglais…'}" value="${esc(F.q)}" autocomplete="off" enterkeyhint="search">
+          <button class="btn petit verre" data-act="hasard" title="Une œuvre au hasard (parmi les résultats)">${ICO.hasard}<span>Au hasard</span></button></label>
+        <button class="btn verre bouton-filtres" data-act="filtres-ouvrir">${ICO.filtres}<span>Filtres</span><b class="nb-filtres" hidden></b></button>
       </div>
-      <div class="filtres">${chip('genre', '', 'Tous genres')}${genres.map(g => chip('genre', g, esc(g))).join('')}</div>
     </div>
-    <div class="compte" id="compte"></div>
-    <div class="grille" id="grille"></div><div class="fin" id="fin"></div>`);
+    <div class="explorer">
+      <aside class="filtres-panneau" id="filtres" aria-label="Filtres">
+        <div class="feuille-tete"><b>Filtres</b><button class="btn petit verre rond" data-act="filtres-fermer" aria-label="Fermer">${ICO.fermer}</button></div>
+        <div class="feuille-corps">${htmlFiltres()}</div>
+        <div class="feuille-pied"><button class="btn verre" data-act="filtres-raz">Tout effacer</button><button class="btn blanc" data-act="filtres-fermer" id="voir-res">Voir</button></div>
+      </aside>
+      <div class="resultats">
+        <div class="recents" id="recents"></div>
+        <div class="actifs" id="actifs"></div>
+        <div class="compte" id="compte"></div>
+        <div class="grille" id="grille"></div><div class="fin" id="fin"></div>
+      </div>
+    </div>`);
   const champ = $('#q');
-  let t;
+  let t, tr;
   champ.addEventListener('input', () => {
-    clearTimeout(t);
-    t = setTimeout(() => { F.q = champ.value; history.replaceState(null, '', '#/explorer' + (F.q ? '?q=' + enc(F.q) : '')); dessinerResultats(); }, 110);
+    clearTimeout(t); clearTimeout(tr);
+    t = setTimeout(() => { F.q = champ.value; history.replaceState(null, '', '#/explorer' + (F.q ? '?q=' + enc(F.q) : '')); dessinerResultats(); dessinerRecents(); }, 110);
+    tr = setTimeout(() => { if (S.resultats && S.resultats.length) retenirRecherche(champ.value); }, 1800);
   });
+  champ.addEventListener('keydown', ev => { if (ev.key === 'Enter') { retenirRecherche(champ.value); champ.blur(); } });
   if (!matchMedia('(hover: none)').matches) champ.focus();
+  dessinerRecents();
+  dessinerActifs();
   dessinerResultats();
 }
 function dessinerResultats() {
   const res = filtrer();
   S.resultats = res; S.resN = 0;
-  $('#compte').textContent = `${res.length.toLocaleString('fr')} résultat${res.length > 1 ? 's' : ''}`;
-  $('#grille').innerHTML = '';
+  const txt = `${res.length.toLocaleString('fr')} résultat${res.length > 1 ? 's' : ''}`;
+  $('#compte').textContent = txt;
+  const v = $('#voir-res'); if (v) v.textContent = res.length ? 'Voir ' + txt : 'Aucun résultat';
+  $('#grille').innerHTML = res.length ? '' : `<p class="vide" style="grid-column:1/-1">Rien ne correspond.${nbFiltres() ? ' <a href="#/explorer" data-act="filtres-raz" style="text-decoration:underline">Effacer les filtres</a>' : ''}</p>`;
   plusResultats();
   if (S.obs) S.obs.disconnect();
   S.obs = new IntersectionObserver(en => en[0].isIntersecting && plusResultats(), { rootMargin: '900px' });
@@ -456,14 +555,15 @@ async function vueOeuvre(k, params) {
           <div class="meta">${e.n ? `<span class="note">${ICO.etoile}${Number(e.n).toFixed(1)}</span><span class="sep"></span>` : ''}
             ${e.y ? `<span>${e.y}</span><span class="sep"></span>` : ''}${e.f ? `<span>${esc(e.f)}</span><span class="sep"></span>` : ''}
             ${e.st ? `<span>${esc(e.st[0].toUpperCase() + e.st.slice(1))}</span>` : ''}</div>
-          <div class="chips">${(e.g || []).map(g => `<a class="chip" href="#/explorer?genre=${enc(g)}">${esc(g)}</a>`).join('')}
+          <div class="chips">${(e.g || []).slice(0, 8).map(g => `<a class="chip" href="#/explorer?genre=${enc(g)}">${esc(g)}</a>`).join('')}
             ${e.fa ? '<span class="chip"><span class="pt" style="color:#fff"></span>FrAnime</span>' : ''}${e.as ? '<span class="chip"><span class="pt" style="color:#9fd0ff"></span>Anime-Sama</span>' : ''}</div>
           <p class="synopsis court" id="syn"><span class="squelette" style="display:block;height:70px"></span></p>
           <div class="actions oeuvre-actions" id="actions"></div>
         </div>
       </div>
     </section>
-    <section class="panneau" id="panneau"><div class="squelette" style="height:140px"></div></section>`);
+    <section class="panneau" id="panneau"><div class="squelette" style="height:140px"></div></section>
+    <div class="similaires">${rangee('Dans le même esprit', similaires(e).map(x => carte(x)).join(''), { sous: 'mêmes genres, bien notés' })}</div>`);
   let o;
   try { o = await oeuvreCache(k, true); } catch (err) { $('#panneau').innerHTML = `<p class="vide">${esc(err.message)}</p>`; return; }
   if (decodeURIComponent(location.hash.slice(4).split('?')[0]) !== k) return;
@@ -898,8 +998,35 @@ document.addEventListener('click', async ev => {
     case 'filtre': {
       const F = S.explorer; F[a.dataset.cle] = F[a.dataset.cle] === a.dataset.val && a.dataset.val ? '' : a.dataset.val;
       $$(`[data-act="filtre"][data-cle="${a.dataset.cle}"]`).forEach(b => b.classList.toggle('on', b.dataset.val === F[a.dataset.cle]));
-      dessinerResultats(); break;
+      majFiltres(); break;
     }
+    case 'genre': {          // 1 toucher : avec ce genre · 2 : sans · 3 : peu importe
+      const F = S.explorer, g = a.dataset.v;
+      if (F.genres.includes(g)) { F.genres = F.genres.filter(x => x !== g); F.sans.push(g); }
+      else if (F.sans.includes(g)) F.sans = F.sans.filter(x => x !== g);
+      else F.genres.push(g);
+      a.classList.remove('on', 'exclu');
+      if (etatGenre(g)) a.classList.add(etatGenre(g));
+      majFiltres(); break;
+    }
+    case 'filtre-off': {
+      ev.preventDefault();
+      const F = S.explorer;
+      if (a.dataset.cle === 'genre') { F.genres = F.genres.filter(x => x !== a.dataset.v); F.sans = F.sans.filter(x => x !== a.dataset.v); }
+      else F[a.dataset.cle] = '';
+      majFiltres(true); break;
+    }
+    case 'filtres-raz': {
+      ev.preventDefault();
+      const F = S.explorer;
+      F.genres = []; F.sans = [];
+      FILTRES.forEach(([c]) => { F[c] = ''; });
+      majFiltres(true); break;
+    }
+    case 'filtres-ouvrir': document.body.classList.add('feuille-on'); break;
+    case 'filtres-fermer': document.body.classList.remove('feuille-on'); break;
+    case 'recherche': { const c = $('#q'); if (c) { c.value = a.dataset.v; c.dispatchEvent(new Event('input')); } break; }
+    case 'recherches-oublier': localStorage.removeItem('kizuna-recherches'); dessinerRecents(); break;
     case 'hasard': {
       stop();
       const pool = S.resultats && S.resultats.length ? S.resultats : S.cat.filter(e => (e.n || 0) >= 7);
@@ -976,6 +1103,7 @@ async function attendreFrAnime() {
 
 document.addEventListener('keydown', ev => {
   if (ev.target.matches('input, textarea')) { if (ev.key === 'Escape') ev.target.blur(); return; }
+  if (ev.key === 'Escape' && document.body.classList.contains('feuille-on')) return document.body.classList.remove('feuille-on');
   if (S.lecteur) {
     if (ev.key === 'Escape' && !document.fullscreenElement) fermerLecteur();
     else if (ev.key === 'ArrowRight') epSuivant(1);
@@ -1014,6 +1142,12 @@ function coquille() {
     </div>`;
 }
 
+async function rechargerCatalogue() {
+  if (rechargerCatalogue.enCours) return;
+  rechargerCatalogue.enCours = true;
+  try { const d = await api('/api/catalogue'); S.cat = d.entrees; S.parK = new Map(S.cat.map(e => [e.k, e])); S.catT = d.t; } catch { /* plus tard */ }
+  rechargerCatalogue.enCours = false;
+}
 async function demarrer() {
   coquille();
   if (!S.local && !S.auto) {
@@ -1035,7 +1169,7 @@ async function demarrer() {
   for (let essai = 0; essai < (S.auto ? 400 : 40); essai++) {
     try {
       const d = await api('/api/catalogue');
-      S.cat = d.entrees; S.parK = new Map(S.cat.map(e => [e.k, e]));
+      S.cat = d.entrees; S.parK = new Map(S.cat.map(e => [e.k, e])); S.catT = d.t;
       break;
     } catch (e) {
       vueChargement(e.message.includes('préparation') ? 'Premier lancement : je fusionne les deux catalogues…' : e.message);
@@ -1047,7 +1181,7 @@ async function demarrer() {
   if (!S.auto && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === '127.0.0.1')) navigator.serviceWorker.register('sw.js').catch(() => {});
   // le catalogue évolue (nouveaux épisodes) : on le relit de temps en temps
   setInterval(async () => {
-    try { const d = await api('/api/catalogue'); S.cat = d.entrees; S.parK = new Map(S.cat.map(e => [e.k, e])); } catch { /* plus tard */ }
+    rechargerCatalogue();
   }, 30 * 60000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') S.accueilT = 0; });
 }

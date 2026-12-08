@@ -78,7 +78,18 @@ function creerMoteur(P) {
     'ninja': 'Ninja', 'post apocalyptic': 'Post-apo', 'post apocalyptique': 'Post-apo',
     'cooking': 'Cuisine', 'cuisine': 'Cuisine', 'idol': 'Idols', 'idols': 'Idols',
     'reincarnation': 'Réincarnation', 'gore': 'Gore', 'survival': 'Survie', 'survie': 'Survie',
+    'ecchi': 'Ecchi', 'fantaisie': 'Fantasy', 'fantasy world': 'Fantasy', 'contemporary fantasy': 'Fantasy',
+    'super pouvoir': 'Super-pouvoirs', 'demon': 'Démons', 'high school': 'École', 'school clubs': 'École',
+    'magical girl': 'Magical girl', 'mahou shoujo': 'Magical girl', 'crime': 'Policier',
+    'relation amicale': 'Amitié', 'amitie': 'Amitié', 'friendship': 'Amitié', 'famille': 'Famille',
+    'family': 'Famille', 'autre monde': 'Isekai', 'quotidien': 'Tranche de vie', 'mechas': 'Mecha',
+    'guerre': 'Militaire', 'war': 'Militaire', 'reincarnation transmigration': 'Réincarnation',
+    'voyage temporel': 'Voyage temporel', 'time travel': 'Voyage temporel', 'samourais': 'Samouraï',
+    'science': 'Science-fiction', 'love polygon': 'Romance', 'alien': 'Extraterrestres',
+    'aliens': 'Extraterrestres', 'yokai': 'Surnaturel', 'monstres': 'Monstres', 'monster': 'Monstres',
+    'gourmet': 'Cuisine', 'food': 'Cuisine',
   };
+  const GENRES_V = 2;      // à augmenter quand la table change : le catalogue FrAnime est alors relu
   const genresFr = lst => {
     const out = [];
     for (const g of lst || []) {
@@ -617,16 +628,17 @@ function creerMoteur(P) {
       if (c) for (const l of c.langs || []) { const ll = l === 'VF' ? 'vf' : 'vo'; if (!langs.includes(ll)) langs.push(ll); }
       const g = r.g && r.g.length ? r.g : genresFr(det.genres);
       entrees.push({ k: 'f' + i, t: titre, a: alt[0] || '', fa: i, as: slug, p: (c && c.img) || r.ban || r.aff || null,
-        b: r.ban_hd || r.ban || null, aff: r.aff || null, n: r.note, y: r.y || det.annee || null, g: g.slice(0, 6), f: r.f, st: r.st,
+        b: r.ban_hd || r.ban || null, aff: r.aff || null, n: r.note, y: r.y || det.annee || null, g: g.slice(0, 12), f: r.f, st: r.st,
         l: voDabord(langs), u: Math.max(r.u || 0, r.uvf || 0), x: [titre].concat(r.titres, det.alt || []).map(norm).join('|') });
     }
     for (const [slug, c] of asc) {
       if (assoc.has(slug)) continue;
       const det = asd.get(slug) || {};
+      const gs = genresFr(det.genres), gpc = (LIENS_PC._g || {})[slug] || [];      // genres déjà lus par le PC
       const ls = [...new Set((c.langs || []).map(l => l === 'VF' ? 'vf' : 'vo'))];
       const alt = (det.alt || []).filter(a => norm(a) !== norm(c.nom));
       entrees.push({ k: 'a' + slug, t: c.nom.trim(), a: alt[0] || '', fa: null, as: slug, p: c.img || null, b: det.img || c.img || null,
-        aff: null, n: null, y: det.annee || null, g: genresFr(det.genres).slice(0, 6),
+        aff: null, n: null, y: det.annee || null, g: (gs.length ? gs : gpc).slice(0, 12),
         f: c.type === 'film' ? 'Film' : ((det.infos || {}).format || null), st: norm((det.infos || {}).statut),
         l: voDabord(ls.length ? ls : ['vo']), u: 0, x: [c.nom, slug.replace(/-/g, ' ')].concat(det.alt || []).map(norm).join('|') });
     }
@@ -681,6 +693,7 @@ function creerMoteur(P) {
     ecrire('fa-data', data);
     CAT.fa = new Map(res.map(r => [r.id, r]));
     FADATA = data;
+    META.genres_v = GENRES_V;
     setMeta('fa_t', maintenant());
     log(`FrAnime : ${res.length} animes`);
   }
@@ -724,7 +737,7 @@ function creerMoteur(P) {
     PREP.enCours = (async () => {
       let change = false;
       try {
-        if (force || !CAT.fa.size || maintenant() - (META.fa_t || 0) > 6 * H) {
+        if (force || !CAT.fa.size || maintenant() - (META.fa_t || 0) > 6 * H || META.genres_v !== GENRES_V) {
           try { await rafraichirFa(); change = true; } catch (e) { if (!CAT.fa.size) throw e; log('FrAnime :', e); }
         }
         if (force || !CAT.asc.size || maintenant() - (META.as_t || 0) > 3 * 24 * H) {
@@ -1065,7 +1078,7 @@ function creerMoteur(P) {
   async function accueil() {
     rafraichir();          // en fond, si c'est l'heure
     return { reprendre: await reprendre(), liste: await maListe(), nouveautes: nouveautes(),
-      top: (EXTRAS.top || []).filter(i => CAT.parFa.has(i)).map(i => CAT.parFa.get(i).k), planning: planning(), comptes: await comptes() };
+      top: (EXTRAS.top || []).filter(i => CAT.parFa.has(i)).map(i => CAT.parFa.get(i).k), planning: planning(), comptes: await comptes(), cat_t: CAT.t };
   }
   async function enregistrerAs(b) {
     const pseudo = String(b.pseudo || '').trim(), mdp = b.mot_de_passe || '';
