@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#060608">
+<meta name="robots" content="noindex, nofollow">
+<title>Kizuna · installer sur l'iPhone</title>
+<link rel="apple-touch-icon" href="../icone-180.png">
+<style>
+  :root { --fond: #060608; --carte: #111116; --bord: #23232b; --texte: #f4f4f6; --doux: #a3a3ad; --pale: #6c6c78; --rose: #ff5c8a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: radial-gradient(120% 60% at 50% -10%, #2a0f1c 0%, var(--fond) 60%); color: var(--texte);
+    font: 16px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, sans-serif; min-height: 100vh;
+    padding: max(28px, env(safe-area-inset-top)) 20px max(32px, env(safe-area-inset-bottom)); }
+  main { max-width: 520px; margin: auto; }
+  header { text-align: center; margin-bottom: 26px; }
+  header img { width: 76px; height: 76px; border-radius: 18px; box-shadow: 0 10px 40px #ff5c8a33; }
+  h1 { font-size: 27px; margin: 14px 0 4px; letter-spacing: -.02em; }
+  header p { margin: 0; color: var(--doux); }
+  ol { list-style: none; padding: 0; margin: 0; counter-reset: e; }
+  li { counter-increment: e; background: var(--carte); border: 1px solid var(--bord); border-radius: 18px; padding: 16px 16px 16px 58px; margin-bottom: 12px; position: relative; }
+  li::before { content: counter(e); position: absolute; left: 16px; top: 15px; width: 28px; height: 28px; border-radius: 50%;
+    background: #ffffff14; display: grid; place-items: center; font-weight: 700; font-size: 14px; }
+  li b { display: block; margin-bottom: 2px; }
+  li span { color: var(--doux); font-size: 14.5px; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; margin-top: 12px; padding: 11px 18px; border-radius: 999px;
+    border: 0; font: inherit; font-weight: 650; font-size: 15px; text-decoration: none; cursor: pointer; }
+  .blanc { background: #fff; color: #000; }
+  .verre { background: #ffffff1a; color: var(--texte); }
+  .ok { background: #3ddc84; color: #002b12; }
+  textarea { width: 100%; height: 90px; margin-top: 10px; background: #000; color: var(--doux); border: 1px solid var(--bord);
+    border-radius: 12px; font: 11px/1.4 ui-monospace, Menlo, monospace; padding: 8px; display: none; }
+  .note { color: var(--pale); font-size: 13px; text-align: center; margin-top: 22px; }
+  code { background: #ffffff14; padding: 1px 6px; border-radius: 6px; font-size: 13.5px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="../icone-180.png" alt="">
+    <h1>Kizuna sur ton iPhone</h1>
+    <p>Sans le PC : tout tourne dans l'appli Scriptable.</p>
+  </header>
+  <ol>
+    <li><b>Copie le script</b><span>Il est minuscule : il télécharge Kizuna et le met à jour tout seul. À faire une seule fois.</span><br>
+      <button class="btn blanc" id="copier" disabled>Chargement…</button>
+      <textarea id="texte" readonly></textarea></li>
+    <li><b>Colle-le dans Scriptable</b><span>Ouvre Scriptable, touche <code>+</code> en haut à droite, colle, puis renomme le script <code>Kizuna</code> (touche le titre en haut).</span><br>
+      <a class="btn verre" href="scriptable:///add">Ouvrir Scriptable</a></li>
+    <li><b>Lance-le</b><span>Touche ▶. Au premier lancement, Kizuna prépare son catalogue (~30 s, mieux en Wi-Fi). Les fois suivantes, c'est immédiat.</span><br>
+      <a class="btn verre" href="scriptable:///run/Kizuna">Lancer Kizuna</a></li>
+    <li><b>Connecte Anime-Sama</b><span>Dans Kizuna : Réglages → ton pseudo et ton mot de passe. Ils restent dans le trousseau de l'iPhone.</span></li>
+    <li><b>Une icône sur l'écran d'accueil (option)</b><span>Dans Scriptable, ouvre le script, touche l'icône réglages (en bas) → <code>Add to Home Screen</code>.</span></li>
+  </ol>
+  <p class="note">Tu avais le script « test » ou le lanceur relié au PC ? Tu peux les supprimer : ils ne servent plus.</p>
+</main>
+<script>
+  const b = document.getElementById('copier'), ta = document.getElementById('texte');
+  let script = '';
+  fetch('kizuna.js', { cache: 'no-store' }).then(r => r.text()).then(t => { script = t; ta.value = t; b.disabled = false; b.textContent = 'Copier le script'; })
+    .catch(() => { b.textContent = 'Pas de connexion : recharge la page'; });
+  b.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(script); }
+    catch (e) { ta.style.display = 'block'; ta.focus(); ta.select(); document.execCommand('copy'); }
+    b.textContent = 'Copié ✓'; b.className = 'btn ok';
+  });
+</script>
+</body>
+</html>

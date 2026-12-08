@@ -65,17 +65,22 @@ const LOGO = `<svg viewBox="0 0 48 48" aria-hidden="true">
   <circle cx="30" cy="24" r="11" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="3.6" mask="url(#lgm2)"/></svg>`;
 
 const S = {
-  local: !!window.KIZUNA_LOCAL, base: '', jeton: '',
+  local: !!window.KIZUNA_LOCAL, auto: !!window.KIZUNA_AUTONOME, base: '', jeton: '',
   cat: [], parK: new Map(), accueil: null, accueilT: 0, oeuvres: new Map(),
-  prefs: Object.assign({ lang: 'vo', source: 'auto', sandbox: true, hote: '', libres: { uqload: true } }, JSON.parse(localStorage.getItem('kizuna-prefs') || '{}')),
+  prefs: Object.assign({ lang: 'vo', source: 'auto', sandbox: true, hote: '', libres: { uqload: true } }, window.KIZUNA_PREFS || JSON.parse(localStorage.getItem('kizuna-prefs') || '{}')),
   scroll: {}, heroT: null, lecteur: null, explorer: { q: '', genre: '', lang: '', type: '', statut: '', src: '', tri: '' },
 };
 // mode essai (…/?essai=1#/…) : rien n'est envoyé aux comptes ni à l'historique (tests automatiques)
 const ESSAI = new URLSearchParams(location.search).has('essai');
-const sauverPrefs = () => localStorage.setItem('kizuna-prefs', JSON.stringify(S.prefs));
+const sauverPrefs = () => {
+  localStorage.setItem('kizuna-prefs', JSON.stringify(S.prefs));
+  if (S.auto) api('/api/prefs', S.prefs).catch(() => {});      // appli iPhone : gardées par Scriptable
+};
 
 /* ───────────── réseau ───────────── */
 async function api(chemin, corps, deja) {
+  // appli iPhone autonome (Scriptable) : le moteur tourne dans l'appli, pas de réseau jusqu'à un PC
+  if (S.auto) return window.__kz.appel(chemin, corps);
   if (!S.local && !deja) {
     try { return await api(chemin, corps, true); } catch (e) {
       // le tunnel a changé d'adresse (PC redémarré…) : on la redemande à ntfy puis on réessaie une fois
@@ -809,8 +814,10 @@ async function vueReglages() {
         <button class="btn blanc" type="submit">Connexion</button></form>
       <div class="compte-ligne"><div class="avatar">${fa.avatar ? `<img src="${esc(fa.avatar)}" alt="">` : 'FA'}</div>
         <div><b>FrAnime</b> <span style="color:var(--pale);font-size:12.5px">via Discord</span><br>${fa.connecte ? etat(true, 'Connecté' + (fa.pseudo ? ' · ' + fa.pseudo : '')) : etat(false, fa.session ? 'Session expirée' : 'Pas connecté')}</div>
-        ${S.local ? `<button class="btn petit ${fa.connecte ? 'verre' : 'blanc'}" data-act="fa-connexion">${fa.connecte ? 'Rouvrir FrAnime' : 'Se connecter avec Discord'}</button>` : ''}</div>
-      ${!S.local && !fa.connecte ? '<p style="color:var(--pale);font-size:13px;margin:8px 0 0">La connexion FrAnime (Discord) se fait une seule fois depuis le PC : Réglages → « Se connecter avec Discord ».</p>' : ''}
+        ${S.local ? `<button class="btn petit ${fa.connecte ? 'verre' : 'blanc'}" data-act="fa-connexion">${fa.connecte ? 'Rouvrir FrAnime' : 'Se connecter avec Discord'}</button>` : ''}
+        ${S.auto && !fa.connecte ? `<button class="btn petit blanc" data-act="fa-connexion">Se connecter (bêta)</button>` : ''}</div>
+      ${!S.local && !S.auto && !fa.connecte ? '<p style="color:var(--pale);font-size:13px;margin:8px 0 0">La connexion FrAnime (Discord) se fait une seule fois depuis le PC : Réglages → « Se connecter avec Discord ».</p>' : ''}
+      ${S.auto && !fa.connecte ? '<p style="color:var(--pale);font-size:13px;margin:8px 0 0">Sans connexion FrAnime, tout marche quand même : ton suivi passe par Kizuna et Anime-Sama.</p>' : ''}
     </div>
     <div class="bloc"><h2>${ICO.reglages} Préférences <span style="font-size:12px;color:var(--pale);font-weight:600">(cet appareil)</span></h2>
       <div class="pref"><div><b>Langue préférée</b><span>Choisie par défaut quand elle existe.</span></div>${seg('lang', [['vo', 'VOSTFR'], ['vf', 'VF']])}</div>
@@ -818,7 +825,8 @@ async function vueReglages() {
       <div class="pref"><div><b>Bloquer pubs et pop-ups des lecteurs</b><span>${Object.keys(S.prefs.libres || {}).length ? `Sauf sur : ${Object.keys(S.prefs.libres).map(x => x[0].toUpperCase() + x.slice(1)).join(', ')} · <a href="#/reglages" data-act="libres-raz" style="text-decoration:underline">tout remettre</a>` : 'Dans le lecteur, le bouton 🛡 la retire pour un lecteur précis.'}</span></div><button class="interrupteur ${S.prefs.sandbox ? 'on' : ''}" data-act="pref-bool" data-cle="sandbox" aria-label="Bloquer les pubs"></button></div>
       ${S.local ? `<div class="pref"><div><b>Notifier les nouveaux épisodes</b><span>Animes de ta liste et en cours → PC + iPhone (Bark).</span></div><button class="interrupteur ${C.notifs !== false ? 'on' : ''}" data-act="notifs" aria-label="Notifications"></button></div>` : ''}
     </div>
-    ${S.local ? `<div class="bloc" id="bloc-tel"><h2>${ICO.tel} Sur l'iPhone</h2><p>Kizuna en appli sur l'écran d'accueil, branchée sur ce PC (qui doit rester allumé).</p><div id="tel" class="squelette" style="height:120px"></div></div>` : `
+    ${S.auto ? `<div class="bloc"><h2>${ICO.tel} Appli iPhone autonome</h2><p>Kizuna tourne directement sur ton iPhone : pas besoin du PC. Les mises à jour arrivent toutes seules à l'ouverture.</p>
+      <button class="btn petit verre" data-act="maj-cat">Actualiser le catalogue</button></div>` : S.local ? `<div class="bloc" id="bloc-tel"><h2>${ICO.tel} Sur l'iPhone</h2><p>Kizuna en appli sur l'écran d'accueil, branchée sur ce PC (qui doit rester allumé).</p><div id="tel" class="squelette" style="height:120px"></div></div>` : `
     <div class="bloc"><h2>${ICO.tel} Connexion au PC</h2><p>Kizuna passe par ton PC (tunnel sécurisé). S'il est éteint, l'appli attend qu'il revienne.</p>
       <button class="btn petit verre" data-act="oublier">Oublier ce PC</button></div>`}
     <div class="bloc"><h2>${ICO.info} À propos</h2><p style="margin:0">${S.cat.length.toLocaleString('fr')} œuvres, dont ${S.cat.filter(e => e.fa && e.as).length.toLocaleString('fr')} sur les deux sites. Raccourcis PC : <b>/</b> rechercher · <b>←/→</b> épisode précédent/suivant · <b>F</b> plein écran · <b>Échap</b> fermer le lecteur.</p></div>`;
@@ -905,10 +913,17 @@ document.addEventListener('click', async ev => {
     case 'notifs': { const on = !a.classList.contains('on'); await api('/api/config', { notifs: on }).catch(e => toast(e.message)); a.classList.toggle('on', on); break; }
     case 'as-changer': $('#form-as').hidden = false; break;
     case 'fa-connexion':
+      if (S.auto) {      // iPhone : fenêtre Discord par-dessus Kizuna, on revient ici quand elle se ferme
+        toast('Connecte-toi avec Discord, puis touche « Fermer » en haut', 6000);
+        const r = await api('/api/comptes/fa/ouvrir', {}).catch(e => ({ erreur: e.message }));
+        toast(r.ok ? 'FrAnime connecté ✓' : (r.erreur || 'FrAnime : pas connecté'), 4000);
+        S.accueilT = 0; vueReglages(); break;
+      }
       await api('/api/comptes/fa/ouvrir', {}).catch(e => toast(e.message));
       toast('Connecte-toi avec Discord dans la fenêtre FrAnime, puis reviens ici', 6000);
       attendreFrAnime();
       break;
+    case 'maj-cat': await api('/api/maj', {}).then(() => toast('Catalogue en cours d’actualisation…')).catch(e => toast(e.message)); break;
     case 'envoyer-tel': await api('/api/iphone/envoyer', {}).then(() => toast('Lien envoyé sur l’iPhone 📲')).catch(e => toast(e.message)); break;
     case 'copier': navigator.clipboard.writeText(a.dataset.v).then(() => toast('Lien copié')); break;
     case 'oublier': if (confirm('Oublier ce PC ? Il faudra rouvrir le lien de configuration.')) { localStorage.removeItem('kizuna-conf'); localStorage.removeItem('kizuna-url'); location.reload(); } break;
@@ -1001,7 +1016,7 @@ function coquille() {
 
 async function demarrer() {
   coquille();
-  if (!S.local) {
+  if (!S.local && !S.auto) {
     vueChargement('Connexion à ton PC…');
     const r = await configDistante();
     if (r === 'config') {
@@ -1017,19 +1032,19 @@ async function demarrer() {
     }
   }
   route();
-  for (let essai = 0; essai < 40; essai++) {
+  for (let essai = 0; essai < (S.auto ? 400 : 40); essai++) {
     try {
       const d = await api('/api/catalogue');
       S.cat = d.entrees; S.parK = new Map(S.cat.map(e => [e.k, e]));
       break;
     } catch (e) {
       vueChargement(e.message.includes('préparation') ? 'Premier lancement : je fusionne les deux catalogues…' : e.message);
-      await pause(3000);
+      await pause(S.auto ? 1000 : 3000);
     }
   }
   route();
   chargerAccueil().catch(() => {});
-  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === '127.0.0.1')) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if (!S.auto && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === '127.0.0.1')) navigator.serviceWorker.register('sw.js').catch(() => {});
   // le catalogue évolue (nouveaux épisodes) : on le relit de temps en temps
   setInterval(async () => {
     try { const d = await api('/api/catalogue'); S.cat = d.entrees; S.parK = new Map(S.cat.map(e => [e.k, e])); } catch { /* plus tard */ }
