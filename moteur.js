@@ -89,7 +89,7 @@ function creerMoteur(P) {
     'aliens': 'Extraterrestres', 'yokai': 'Surnaturel', 'monstres': 'Monstres', 'monster': 'Monstres',
     'gourmet': 'Cuisine', 'food': 'Cuisine',
   };
-  const GENRES_V = 2;      // à augmenter quand la table change : le catalogue FrAnime est alors relu
+  const GENRES_V = 3;      // à augmenter quand la table change : le catalogue FrAnime est alors relu
   const genresFr = lst => {
     const out = [];
     for (const g of lst || []) {
@@ -568,14 +568,15 @@ function creerMoteur(P) {
     const langs = [];
     if (saisons.some(s => s[1].some(e => e[1].length))) langs.push('vo');
     if (saisons.some(s => s[1].some(e => e[2].length))) langs.push('vf');
-    const nsfw = !!a.nsfw || (a.themes || []).some(t => norm(t) === 'hentai');
+    const nsfw = !!a.nsfw;                                            // FrAnime le met aussi sur l'ecchi
+    const x18 = (a.themes || []).some(t => norm(t) === 'hentai');     // seuls les hentai sont écartés
     const an = String(a.startDate || '').slice(0, 4), note = String(a.note || '');
     const resume = {
       id: a.id, titre: T.en || a.titleO || a.title, titres, aff: a.affiche_small || a.affiche || null,
       ban: a.banner_small || a.banner || null, ban_hd: a.banner || null, aff_hd: a.affiche || null,
       note: /^\d+$/.test(note.replace('.', '')) ? parseFloat(note) : null,
       g: genresFr(a.themes), f: a.format || null, y: /^\d+$/.test(an) ? +an : null,
-      st: String(a.status || '').toLowerCase(), nsfw, langs, u: a.updatedDate || 0, uvf: a.updatedDateVF || 0,
+      st: String(a.status || '').toLowerCase(), nsfw, x18, langs, u: a.updatedDate || 0, uvf: a.updatedDateVF || 0,
       ns: saisons.length, nvo, nvf, ds: saisons.length ? saisons[saisons.length - 1][0] : '',
     };
     return [resume, { desc: a.description || '', saisons, themes: a.themes || [] }];
@@ -587,7 +588,7 @@ function creerMoteur(P) {
     const fort = new Map(), faible = new Map();
     const ajout = (m, k, v) => { const l = m.get(k); if (l) l.push(v); else m.set(k, [v]); };
     for (const [i, r] of fa) {
-      if (r.nsfw) continue;
+      if (r.x18 ?? r.nsfw) continue;
       for (const t of r.titres) {
         ajout(fort, norm(t), i);
         if (t.includes(':')) { const p = norm(t.split(':')[0]); if (p.length >= 4) ajout(faible, p, i); }
@@ -620,7 +621,7 @@ function creerMoteur(P) {
     const entrees = [];
     const voDabord = l => l.sort((a, b) => (a !== 'vo') - (b !== 'vo'));
     for (const [i, r] of fa) {
-      if (r.nsfw) continue;
+      if (r.x18 ?? r.nsfw) continue;
       const slug = parFaSlug.get(i) || null, c = slug ? asc.get(slug) : null, det = slug ? asd.get(slug) || {} : {};
       const titre = ((c && c.nom) || r.titre || '').trim(), nt = norm(titre);
       const alt = r.titres.filter(t => norm(t) !== nt);
@@ -684,7 +685,9 @@ function creerMoteur(P) {
     const liste = await FA.catalogue();
     PREP.msg = 'rangement du catalogue FrAnime';
     const res = [], data = {};
+    let n = 0;
     for (const a of liste) {
+      if (++n % 150 === 0) await P.pause(0);        // laisse respirer l'interface (iPhone)
       if (!a || typeof a !== 'object' || a.id == null) continue;
       const [r, d] = faCompacter(a);
       res.push(r); data[a.id] = d;
@@ -1093,11 +1096,11 @@ function creerMoteur(P) {
   }
   async function connexionFa() {
     if (!P.faConnexion) throw new Error('Connexion FrAnime indisponible ici');
-    await P.faConnexion();
+    const info = await P.faConnexion() || {};
     setMeta('fa_session', true);
     const moi = await FA.moi(true);
     if (!moi) setMeta('fa_session', false);
-    return { ok: !!moi };
+    return { ok: !!moi, erreur: moi ? null : info.erreur || 'FrAnime ne te reconnaît pas' };
   }
 
   /* ───────────── routes (mêmes adresses que le serveur du PC) ───────────── */
@@ -1146,7 +1149,7 @@ function creerMoteur(P) {
     return fn(q);
   }
 
-  function demarrer() {
+  function demarrer(o = {}) {
     META = lire('meta', {}) || {};
     LOCAL = Object.assign({ histo: {}, vus: {}, liste: {}, liens: {} }, lire('local', {}) || {});
     ASD = lire('as-det', {}) || {};
@@ -1158,7 +1161,7 @@ function creerMoteur(P) {
     if (asc) CAT.asc = new Map(asc.map(c => [c.slug, c]));
     CAT.asd = new Map(Object.keys(ASD).map(s => [s, ASD[s].d]));
     if (CAT.fa.size) construire();
-    rafraichir();
+    if (!o.differer) rafraichir();
     return { pret: CAT.entrees.length > 0 };
   }
 

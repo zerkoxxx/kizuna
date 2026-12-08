@@ -43,15 +43,39 @@ async function http(url, o) {
   return { code: rep.statusCode || 0, texte: texte || "", url: rep.url || url, cookies: cookiesDe(rep) };
 }
 
-/* ───────────── FrAnime connecté : passe par une page franime.fr cachée (ses cookies) ───────────── */
-const FA_PAGE = "https://franime.fr/robots.txt";        // page minuscule, mais sur le bon site
+/* ───────────── FrAnime connecté ───────────── */
+// La session FrAnime (cookie connect.sid) est récupérée par ce script au moment où Discord renvoie
+// vers FrAnime, puis gardée dans le trousseau : les appels du compte partent ensuite en natif.
+const FA_API = "https://api.franime.fr/api/", FA_SITE = "https://franime.fr";
+const H_FA = { Origin: FA_SITE, Referer: FA_SITE + "/", Accept: "application/json, text/plain, */*" };
+const CLE_FA = "kizuna-fa";
+const sessionFA = () => (Keychain.contains(CLE_FA) ? Keychain.get(CLE_FA) : null);
+const sidDe = rep => ((rep.cookies || []).find(c => c.name === "connect.sid") || {}).value || "";
+
+// requête native arrêtée à la 1re réponse (on lit Location et Set-Cookie au lieu de suivre la redirection)
+async function sansRedirection(url, entetes) {
+  const r = new Request(url);
+  r.headers = entetes || {};
+  r.timeoutInterval = 25;
+  r.onRedirect = () => null;
+  try { await r.loadString(); } catch (e) { /* une redirection stoppée peut lever : la réponse reste lisible */ }
+  const rep = r.response || {}, h = rep.headers || {};
+  return { code: rep.statusCode || 0, loc: h.Location || h.location || "", cookies: cookiesDe(rep) };
+}
+async function moiFA(cookie) {
+  const r = await http(FA_API + "auth", { entetes: Object.assign({ Cookie: cookie }, H_FA) });
+  try { const d = JSON.parse(r.texte); return d && d.userID ? d : null; } catch (e) { return null; }
+}
+
+// ancien chemin (sans session dans le trousseau) : fetch depuis une page franime.fr cachée
+const FA_PAGE = "https://franime.fr/robots.txt";
 let wfa = null, wfaPret = null, fileFA = Promise.resolve();
 function pageFA(recharger) {
   if (!wfa) wfa = new WebView();
   if (!wfaPret || recharger) wfaPret = wfa.loadURL(FA_PAGE).catch(e => { wfaPret = null; throw e; });
   return wfaPret.then(() => wfa);
 }
-function appelFA(url, methode, corps) {
+function appelFAWeb(url, methode, corps) {
   const tache = fileFA.then(async () => {
     const w = await pageFA();
     const entetes = { Accept: "application/json, text/plain, */*" };
@@ -69,13 +93,69 @@ function appelFA(url, methode, corps) {
   fileFA = tache.catch(() => {});
   return tache;
 }
-async function connexionFA() {
-  const w = new WebView();
-  await w.loadURL("https://api.franime.fr/api/auth/discord");
-  await w.present(false);           // on revient quand tu touches « Fermer »
-  await pageFA(true);               // relit les cookies de la session
+async function appelFA(url, methode, corps) {
+  const ck = sessionFA();
+  if (!ck) return appelFAWeb(url, methode, corps);
+  const e = Object.assign({ Cookie: ck }, H_FA);
+  if (corps) e["Content-Type"] = "application/json";
+  const r = await http(url, { methode: methode || "GET", entetes: e, corps });
+  return { code: r.code, texte: r.texte };
 }
 
+const pageFin = (titre, texte) => `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+<body style="margin:0;min-height:100vh;display:grid;place-items:center;text-align:center;background:#060608;color:#f4f4f6;font:16px/1.5 -apple-system,system-ui;padding:24px">
+<div><div style="font-size:52px">${titre.startsWith("FrAnime connecté") ? "✓" : "⚠︎"}</div><h2 style="margin:8px 0">${titre}</h2><p style="color:#a3a3ad">${texte}</p></div>`;
+
+async function connexionFA() {
+  const pages = [];                                   // diagnostic : hôtes traversés (jamais les codes)
+  // 1. on demande nous-mêmes l'adresse Discord à FrAnime : la session de départ (avec l'« état ») est à nous
+  let sid0 = "", urlDiscord = FA_API + "auth/discord";
+  try {
+    const r1 = await sansRedirection(FA_API + "auth/discord", { Accept: "text/html" });
+    sid0 = sidDe(r1);
+    if (sid0 && /^https:\/\/(\w+\.)?discord(app)?\.com\//.test(r1.loc)) urlDiscord = r1.loc;
+    else sid0 = "";
+  } catch (e) { sid0 = ""; }
+
+  // 2. Discord s'affiche ; quand il renvoie vers FrAnime, on intercepte et on termine en natif
+  let fin = null;
+  const w = new WebView();
+  w.shouldAllowRequest = req => {
+    let u = "";
+    try { u = String((req && req.url) || ""); } catch (e) { /* rien */ }
+    const hote = (u.match(/^[a-z][\w+.-]*:\/\/([^/?#]+)/i) || [])[1] || u.split(":")[0];
+    if (hote && pages[pages.length - 1] !== hote) pages.push(hote);
+    if (sid0 && u.startsWith(FA_API + "auth/discord/redirect")) {
+      if (!fin) fin = (async () => {
+        const r2 = await sansRedirection(u, { Cookie: "connect.sid=" + sid0, Accept: "text/html" });
+        const ck = "connect.sid=" + (sidDe(r2) || sid0);
+        const moi = await moiFA(ck);
+        if (moi) Keychain.set(CLE_FA, ck);
+        return moi ? { ok: true } : { ok: false, erreur: `FrAnime a refusé la connexion (réponse ${r2.code})` };
+      })().catch(e => ({ ok: false, erreur: "FrAnime injoignable (" + ((e && e.message) || e) + ")" }))
+        .then(res => {
+          w.loadHTML(res.ok ? pageFin("FrAnime connecté", "Touche « Fermer » en haut pour revenir à Kizuna.")
+                            : pageFin("Connexion refusée", res.erreur + "<br>Touche « Fermer » en haut.")).catch(() => {});
+          return res;
+        });
+      return false;
+    }
+    return !/^[a-z][\w+.-]*:/i.test(u) || /^(https?|about|data|blob):/i.test(u);   // pas d'appli Discord / App Store
+  };
+  await w.loadURL(urlDiscord);
+  await w.present(false);                             // on revient quand tu touches « Fermer »
+  if (fin) return await fin;
+
+  // 3. repli : la fenêtre a peut-être fini seule → on demande à FrAnime depuis elle (ses cookies)
+  try {
+    await w.loadURL(FA_PAGE);
+    const t = await w.evaluateJavaScript(`fetch(${JSON.stringify(FA_API + "auth")}, { credentials: "include", headers: { Accept: "application/json" } })
+      .then(r => r.text()).then(x => completion(x)).catch(e => completion("")); null;`, true);
+    const d = JSON.parse(t || "null");
+    if (d && d.userID) { wfa = w; wfaPret = Promise.resolve(); return { ok: true }; }
+  } catch (e) { /* rien */ }
+  return { ok: false, erreur: `Connexion pas terminée (pages vues : ${pages.slice(-5).join(" → ") || "aucune"})` };
+}
 /* ───────────── stockage ───────────── */
 const P = {
   http,
@@ -98,11 +178,24 @@ const P = {
 
 const creerMoteur = new Function(lire("moteur.js") + "\nreturn creerMoteur;")();
 const M = creerMoteur(P);
-M.demarrer();
+M.demarrer({ differer: true });          // le gros travail (catalogue) attend que la page soit affichée
 
 /* ───────────── la page ───────────── */
 // Pont côté page : app.js appelle __kz.appel(chemin, corps) ; ce script vient chercher les demandes
 // avec __kz.attendre(completion, réponses, enCours). Un seul appel en attente à la fois.
+// erreurs JavaScript affichées à l'écran (sinon on ne voit qu'une page noire)
+const ERREURS = `window.__erreurs = [];
+(() => {
+  const montrer = m => {
+    window.__erreurs.push(m);
+    let d = document.getElementById('kz-erreurs');
+    if (!d) { d = document.createElement('pre'); d.id = 'kz-erreurs'; d.style.cssText = 'position:fixed;left:10px;right:10px;bottom:90px;z-index:999;max-height:40vh;overflow:auto;margin:0;padding:12px;border-radius:12px;background:#3a0d16;color:#ffb3c2;font:12px/1.4 ui-monospace,Menlo,monospace;white-space:pre-wrap'; (document.body || document.documentElement).appendChild(d); }
+    d.textContent = 'Kizuna a un souci (fais une capture) :\\n' + window.__erreurs.join('\\n');
+    if (window.__kz) window.__kz.appel('/api/diag', { m }).catch(() => {});
+  };
+  addEventListener('error', e => montrer(String(e.message) + ' (ligne ' + e.lineno + ')'));
+  addEventListener('unhandledrejection', e => montrer('promesse : ' + String((e.reason && e.reason.message) || e.reason)));
+})();`;
 const PONT = `window.KIZUNA_AUTONOME = true;
 window.__kz = (() => {
   let n = 0, attente = null, minuteur = null;
@@ -131,34 +224,46 @@ const html = `<!doctype html>
 <meta name="color-scheme" content="dark"><meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Kizuna</title>
 <style>${lire("app.css")}</style>
-<script>window.KIZUNA_PREFS = ${prefs ? sur(JSON.parse(prefs)) : "null"};
+<script>${ERREURS}
+window.KIZUNA_PREFS = ${prefs ? sur(JSON.parse(prefs)) : "null"};
 ${PONT}</script></head>
-<body><div id="ambiance"></div><nav id="nav"></nav><main id="vue"></main><div id="lecteur" hidden></div><div id="toast" role="status" aria-live="polite"></div>
+<body style="background:#060608;color:#f4f4f6"><div id="ambiance"></div><nav id="nav"></nav>
+<main id="vue"><div style="min-height:90vh;display:grid;place-items:center;text-align:center;font:600 16px -apple-system,system-ui;color:#a3a3ad">Kizuna démarre…</div></main><div id="lecteur" hidden></div><div id="toast" role="status" aria-live="polite"></div>
 <script>${lire("app.js").replace(/<\/script/gi, "<\\/script")}</script>
 </body></html>`;
 
 const wv = new WebView();
-// les pubs essaient parfois d'ouvrir l'App Store ou une autre appli : on ne laisse passer que le web
-wv.shouldAllowRequest = req => /^(https?|about|data|blob):/i.test(String((req && req.url) || ""));
+// les pubs des lecteurs essaient parfois d'ouvrir l'App Store ou une appli : seul le web passe
+wv.shouldAllowRequest = req => {
+  let u = "";
+  try { u = String((req && req.url) || ""); } catch (e) { /* rien */ }
+  return !/^[a-z][\w+.-]*:/i.test(u) || /^(https?|about|data|blob|applewebdata|file):/i.test(u);
+};
 await wv.loadHTML(html, BASE);
 let ouvert = true;
 const fin = wv.present(true).then(() => { ouvert = false; });
+await pause(500);                        // laisse l'ouverture de la fenêtre se finir
 
 const reponses = [];
 let enCours = 0;
 async function traiter(r) {
   let res;
+  DIAG.demandes++;
+  if (r.chemin === "/api/diag") { DIAG.erreurs.push(String((r.corps || {}).m)); enCours--; reponses.push([r.id, true, { ok: true }]); return; }
   try { res = [r.id, true, await M.route(r.chemin, r.corps)]; }
   catch (e) { res = [r.id, false, String((e && e.message) || e)]; }
   enCours--;
   reponses.push(res);
 }
+// contrôle : la page parle-t-elle au pont ? (sinon on l'explique à la fermeture)
+const DIAG = { demandes: 0, erreurs: [], pont: null };
+pause(1500).then(() => M.rafraichir());   // catalogue en fond, une fois la page affichée
 (async () => {
   while (ouvert) {
     const liv = reponses.splice(0);
     let s;
     try { s = await wv.evaluateJavaScript(`__kz.attendre(completion, ${sur(liv)}, ${enCours}); null`, true); }
-    catch (e) { reponses.unshift(...liv); if (!ouvert) break; await pause(250); continue; }
+    catch (e) { DIAG.pont = String((e && e.message) || e); reponses.unshift(...liv); if (!ouvert) break; await pause(250); continue; }
     let lot = [];
     try { lot = JSON.parse(s) || []; } catch (e) { /* rien */ }
     for (const r of lot) { enCours++; traiter(r); }
@@ -167,3 +272,10 @@ async function traiter(r) {
 
 await fin;
 await M.finir();
+if (!DIAG.demandes || DIAG.erreurs.length) {
+  const a = new Alert();
+  a.title = DIAG.demandes ? "Kizuna a rencontré une erreur" : "Kizuna : la page n'a pas démarré";
+  a.message = "Fais une capture de ce message :\n\n" + JSON.stringify(DIAG, null, 1);
+  a.addAction("OK");
+  await a.presentAlert();
+}
