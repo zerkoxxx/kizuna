@@ -14,6 +14,22 @@ const hash = s => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCo
 const pause = ms => new Promise(r => setTimeout(r, ms));
 const LANGUE = l => ({ vo: 'VOSTFR', vostfr: 'VOSTFR', vf: 'VF', vf1: 'VF1', vf2: 'VF2', va: 'VA', vj: 'VJ', vkr: 'VKR', vcn: 'VCN', vqc: 'VQC', var: 'VAR', vastfr: 'VASTFR' }[l] || String(l).toUpperCase());
 const interne = l => (String(l).startsWith('vf') ? 'vf' : 'vo');
+// images plus légères (TMDB/Kitsu servent des originaux de plusieurs Mo)
+const leger = (u, w = 500) => !u ? u : String(u)
+  .replace(/(image\.tmdb\.org\/t\/p\/)original\//, `$1w${w}/`)
+  .replace(/(media\.kitsu\.app\/anime\/cover_images\/\d+\/)original\./, `$1${w > 600 ? 'large' : 'small'}.`);
+const JOURS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
+// planning FrAnime (heure de Paris) → jour et heure de cet appareil
+function planningLocal(P) {
+  const out = Object.fromEntries(JOURS.map(j => [j, []]));
+  Object.values(P || {}).flat().forEach(p => {
+    if (!p.ts) { return; }
+    const d = new Date(p.ts);
+    out[JOURS[(d.getDay() + 6) % 7]].push(Object.assign({}, p, { h: d.toTimeString().slice(0, 5) }));
+  });
+  JOURS.forEach(j => out[j].sort((a, b) => a.h.localeCompare(b.h)));
+  return out;
+}
 
 const I = (d, extra = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" ${extra}>${d}</svg>`;
 const ICO = {
@@ -134,7 +150,7 @@ function metaCourte(e) {
 }
 function carte(e, o = {}) {
   if (!e) return '';
-  const img = o.img || e.p || e.b || e.aff;
+  const img = leger(o.img || e.p || e.b || e.aff);
   const act = o.act ? ` data-act="${o.act}" data-k="${esc(e.k)}"` : '';
   return `<a class="carte" href="#/o/${enc(e.k)}"${act}>
     <div class="vignette" style="--h:${teinte(e.t)}">
@@ -245,12 +261,11 @@ async function vueAccueil() {
     info: `${n.info.replace(/^S\d+ · /, m => m)} · ${LANGUE(n.lang)}${n.quand ? ' · ' + n.quand : ''}`,
     badge: estSuivi(n.k) ? '<span class="b nouv">NOUVEAU</span>' : '', badges: estSuivi(n.k) ? true : false,
   })).join('');
-  const jours = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
-  const auj = ((A.planning || {})[jours[new Date().getDay()]] || []).filter(p => E(p.k));
+  const auj = (planningLocal(A.planning)[JOURS[(new Date().getDay() + 6) % 7]] || []).filter(p => E(p.k));
   const ce_soir = auj.map(p => carte(E(p.k), { info: `${p.h} · Épisode ${p.ep} · ${LANGUE(p.lang)}`, badges: false })).join('');
   const top = (A.top || []).filter(k => E(k)).slice(0, 10).map((k, i) => {
     const e = E(k);
-    return `<a class="top" href="#/o/${enc(k)}"><span class="num">${i + 1}</span><span class="aff">${e.aff || e.p ? `<img loading="lazy" src="${esc(e.aff || e.p)}" alt="">` : ''}</span></a>`;
+    return `<a class="top" href="#/o/${enc(k)}"><span class="num">${i + 1}</span><span class="aff">${e.aff || e.p ? `<img loading="lazy" src="${esc(leger(e.aff || e.p, 342))}" alt="">` : ''}</span></a>`;
   }).join('');
   const liste = (A.liste || []).filter(x => E(x.k)).map(x => carte(E(x.k))).join('');
   (A.reprendre || []).forEach(r => vus.add(r.k)); (A.liste || []).forEach(r => vus.add(r.k));
@@ -295,7 +310,7 @@ async function montrerHero(i) {
   S.heroI = i;
   const e = h.e;
   const mobile = matchMedia('(max-width: 820px)').matches;
-  const img = (mobile && e.aff) ? e.aff : (e.b || e.p);
+  const img = (mobile && e.aff) ? leger(e.aff, 780) : leger(e.b || e.p, 1280);
   const fond = $('#heroImg');
   fond.style.opacity = 0;
   setTimeout(() => {
@@ -422,7 +437,7 @@ async function vueOeuvre(k, params) {
   const e = S.parK.get(k);
   if (!e) return vue(`<div class="ecran-centre"><div><h1>Introuvable</h1><p>Cette œuvre n'est plus dans le catalogue.</p><a class="btn blanc" href="#/">Accueil</a></div></div>`);
   ambiance(e.t);
-  const fondImg = e.b || e.p;
+  const fondImg = leger(e.b || e.p, 1280);
   vue(`
     <section class="oeuvre-hero">
       <div class="hero-img" style="--img:url('${esc(fondImg || '')}')"></div><div class="hero-voile"></div>
@@ -740,18 +755,18 @@ async function vueListe() {
 async function vuePlanning(jourChoisi) {
   let A;
   try { A = await chargerAccueil(); } catch (e) { return vue(erreurHtml(e)); }
-  const jours = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
+  const jours = JOURS;
   const auj = jours[(new Date().getDay() + 6) % 7];
   const j = jourChoisi || auj;
-  const P = A.planning || {};
+  const P = planningLocal(A.planning);
   const maintenant = new Date().toTimeString().slice(0, 5);
   const items = (P[j] || []).filter(p => S.parK.get(p.k));
-  vue(`<div class="entete-page"><h1>Planning</h1><p>Les sorties de la semaine (heure de diffusion FrAnime).</p></div>
+  vue(`<div class="entete-page"><h1>Planning</h1><p>Les sorties de la semaine, à ton heure.</p></div>
     <div class="jours">${jours.map(x => `<button class="${x === j ? 'on' : ''}" data-act="jour" data-v="${x}">${x === auj ? "Aujourd'hui" : x[0].toUpperCase() + x.slice(1)}<small>${(P[x] || []).length} sortie${(P[x] || []).length > 1 ? 's' : ''}</small></button>`).join('')}</div>
     <div class="creneaux">${items.map(p => {
       const e = S.parK.get(p.k);
       return `<a class="creneau ${j === auj && p.h < maintenant ? 'passe' : ''}" href="#/o/${enc(p.k)}"><span class="h">${esc(p.h)}</span>
-        <span class="vignette" style="--h:${teinte(e.t)}"><span class="ph">${esc(initiales(e.t))}</span>${e.p ? `<img src="${esc(e.p)}" loading="lazy" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">` : ''}</span>
+        <span class="vignette" style="--h:${teinte(e.t)}"><span class="ph">${esc(initiales(e.t))}</span>${e.p ? `<img src="${esc(leger(e.p))}" loading="lazy" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">` : ''}</span>
         <span><b>${esc(e.t)}</b><span>Saison ${esc(p.s)} · Épisode ${esc(p.ep)} · ${LANGUE(p.lang)}${estSuivi(p.k) ? ' · <b style="display:inline;color:var(--rose)">suivi</b>' : ''}</span></span>
         <span class="btn petit verre">${ICO.d}</span></a>`;
     }).join('') || '<p class="vide">Rien ce jour-là.</p>'}</div>`);

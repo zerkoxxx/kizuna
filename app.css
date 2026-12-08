@@ -130,7 +130,7 @@ main#vue { position: relative; z-index: 1; margin-left: var(--nav); min-height: 
 .rangee > header { display: flex; align-items: baseline; gap: 14px; padding: 0 44px; margin-bottom: 12px; }
 .rangee h2 { font-size: 20px; font-weight: 750; margin: 0; letter-spacing: -.01em; }
 .rangee h2 small { font-size: 13px; color: var(--pale); font-weight: 600; margin-left: 8px; }
-.rangee > header a { margin-left: auto; font-size: 13px; color: var(--doux); font-weight: 600; }
+.rangee > header a { margin-left: auto; font-size: 13px; color: var(--doux); font-weight: 600; white-space: nowrap; }
 .rangee > header a:hover { color: #fff; }
 .defile {
   display: grid; grid-auto-flow: column; grid-auto-columns: var(--larg, 272px); gap: 14px;
@@ -283,8 +283,9 @@ button.chip:hover, a.chip:hover { color: #fff; border-color: var(--ligne2); }
 .creneau:hover { background: rgba(255,255,255,.08); }
 .creneau .h { font-size: 20px; font-weight: 800; text-align: center; letter-spacing: -.02em; }
 .creneau .vignette { border-radius: 12px; }
-.creneau b { display: block; font-size: 16px; }
-.creneau span { color: var(--pale); font-size: 13px; }
+.creneau b { display: block; font-size: 16px; color: var(--texte); }
+.creneau .h { color: var(--texte); }
+.creneau span { color: var(--doux); font-size: 13px; }
 .creneau.passe { opacity: .55; }
 
 /* ───────── réglages ───────── */
@@ -389,7 +390,8 @@ button.chip:hover, a.chip:hover { color: #fff; border-color: var(--ligne2); }
   .hero-dots { right: 0; left: 0; bottom: 48px; justify-content: center; }
   .hero-dots button { width: 14px; } .hero-dots button.on { width: 28px; }
   .rangees { margin-top: -34px; }
-  .rangee h2 { font-size: 18px; }
+  .rangee h2 { font-size: 18px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rangee h2 small { display: none; }
   .fleche { display: none; }
   .lecture-ico, .carte .info-btn { opacity: 1; transform: none; width: 34px; height: 34px; inset: auto 8px 8px auto; }
   .carte .info-btn { inset: 8px 8px auto auto; }
