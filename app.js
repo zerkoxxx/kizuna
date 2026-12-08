@@ -67,9 +67,11 @@ const LOGO = `<svg viewBox="0 0 48 48" aria-hidden="true">
 const S = {
   local: !!window.KIZUNA_LOCAL, base: '', jeton: '',
   cat: [], parK: new Map(), accueil: null, accueilT: 0, oeuvres: new Map(),
-  prefs: Object.assign({ lang: 'vo', source: 'auto', sandbox: true, hote: '' }, JSON.parse(localStorage.getItem('kizuna-prefs') || '{}')),
+  prefs: Object.assign({ lang: 'vo', source: 'auto', sandbox: true, hote: '', libres: { uqload: true } }, JSON.parse(localStorage.getItem('kizuna-prefs') || '{}')),
   scroll: {}, heroT: null, lecteur: null, explorer: { q: '', genre: '', lang: '', type: '', statut: '', src: '', tri: '' },
 };
+// mode essai (…/?essai=1#/…) : rien n'est envoyé aux comptes ni à l'historique (tests automatiques)
+const ESSAI = new URLSearchParams(location.search).has('essai');
 const sauverPrefs = () => localStorage.setItem('kizuna-prefs', JSON.stringify(S.prefs));
 
 /* ───────────── réseau ───────────── */
@@ -595,6 +597,10 @@ function fermerLecteur(sansHisto) {
 }
 window.addEventListener('popstate', () => { if (S.lecteur && !(history.state && history.state.lecteur)) fermerLecteur(true); });
 
+// protection anti-pubs (iframe « sandbox ») : réglable lecteur par lecteur, certains refusent de jouer avec
+const cleLecteur = () => { const P = S.lecteur; const l = P && P.eps[P.i] && P.eps[P.i].lecteurs[P.li]; return l ? norm(l.nom).replace(/ /g, '') : ''; };
+const nomLecteur = () => { const P = S.lecteur; const l = P && P.eps[P.i] && P.eps[P.i].lecteurs[P.li]; return l ? l.nom : 'ce lecteur'; };
+const protege = () => !!S.prefs.sandbox && !(S.prefs.libres || {})[cleLecteur()];
 function majLecteurUI() {
   const P = S.lecteur, ep = P.eps[P.i];
   $('#l-titre').innerHTML = `<b>${esc(P.e.t)}</b><span>${esc(P.saison.nom)} · ${esc(ep.nom)} · ${LANGUE(P.lang)} · ${P.src === 'fa' ? 'FrAnime' : 'Anime-Sama'}</span>`;
@@ -604,8 +610,13 @@ function majLecteurUI() {
   $('#l-eps').innerHTML = P.eps.map((x, j) => `<button class="${j === P.i ? 'on' : ''} ${vus.has(String(x.num)) || (cours != null && x.num < cours) ? 'vu' : ''}" data-act="lep" data-j="${j}">${esc(x.num ?? 'SP')}</button>`).join('');
   const on = $('#l-eps button.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'center' });
   $('#l-prec').disabled = P.i === 0;
-  $('#l-pubs').classList.toggle('on', !!S.prefs.sandbox);
-  $('#l-pubs').title = S.prefs.sandbox ? 'Pubs et pop-ups bloqués (désactive si la vidéo ne se lance pas)' : 'Blocage des pubs désactivé';
+  majBouclier();
+}
+function majBouclier() {
+  const b = $('#l-pubs'); if (!b || !S.lecteur) return;
+  b.classList.toggle('on', protege());
+  b.title = protege() ? `Pubs bloquées sur ${nomLecteur()} : touche si la vidéo ne démarre pas` : `Pubs autorisées sur ${nomLecteur()} (retenu)`;
+  $('#l-astuce').textContent = protege() ? 'Vidéo bloquée ? →' : 'Sans protection';
 }
 function attente(etat, msg) {
   const a = $('#l-attente');
@@ -625,9 +636,13 @@ function poserIframe(url) {
   f.allow = 'autoplay; fullscreen; encrypted-media; picture-in-picture';
   f.allowFullscreen = true;
   f.setAttribute('allowfullscreen', '');
-  if (S.prefs.sandbox) f.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-presentation allow-orientation-lock allow-pointer-lock');
+  if (protege()) f.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-presentation allow-orientation-lock allow-pointer-lock');
   f.addEventListener('load', () => attente('ok'));
   f.src = url;
+  if (protege() && !S.prefs.astuceVue) {
+    S.prefs.astuceVue = true; sauverPrefs();
+    setTimeout(() => toast('Une vidéo ne démarre pas ? Touche 🛡 : la protection anti-pubs sera retirée pour ce lecteur seulement', 7000), 2500);
+  }
   c.appendChild(f);
   setTimeout(() => { if (S.lecteur && $('#l-cadre iframe') === f) attente('ok'); }, 9000);
 }
@@ -662,6 +677,7 @@ async function jouer(i, li) {
   }
 }
 function synchroniser(P, ep) {
+  if (ESSAI) { $('#l-sync').innerHTML = '<span>Mode essai : rien n’est synchronisé</span>'; return; }
   const o = P.o, langInt = interne(P.lang);
   const sNum = P.src === 'fa' ? numero(P.saison.nom) : P.saison.num;
   let as = null, fa = null;
@@ -704,6 +720,7 @@ async function epSuivant(dir = 1) {
   toast("C'était le dernier épisode dispo ✨");
 }
 function marquerVu(P, ep, vu = true, silencieux) {
+  if (ESSAI) return;
   const sNum = P.src === 'fa' ? numero(P.saison.nom) : P.saison.num;
   const faS = P.src === 'fa' ? sNum : (saisonsDe(P.o, 'fa').some(x => numero(x.nom) === sNum) ? sNum : null);
   api('/api/vu', { k: P.k, s: sNum || 0, lang: interne(P.lang), ep: ep.num, vu, fa_saison: faS })
@@ -798,7 +815,7 @@ async function vueReglages() {
     <div class="bloc"><h2>${ICO.reglages} Préférences <span style="font-size:12px;color:var(--pale);font-weight:600">(cet appareil)</span></h2>
       <div class="pref"><div><b>Langue préférée</b><span>Choisie par défaut quand elle existe.</span></div>${seg('lang', [['vo', 'VOSTFR'], ['vf', 'VF']])}</div>
       <div class="pref"><div><b>Source préférée</b><span>Si l'œuvre est sur les deux sites.</span></div>${seg('source', [['auto', 'Auto'], ['fa', 'FrAnime'], ['as', 'Anime-Sama']])}</div>
-      <div class="pref"><div><b>Bloquer pubs et pop-ups des lecteurs</b><span>Désactive si une vidéo refuse de se lancer.</span></div><button class="interrupteur ${S.prefs.sandbox ? 'on' : ''}" data-act="pref-bool" data-cle="sandbox" aria-label="Bloquer les pubs"></button></div>
+      <div class="pref"><div><b>Bloquer pubs et pop-ups des lecteurs</b><span>${Object.keys(S.prefs.libres || {}).length ? `Sauf sur : ${Object.keys(S.prefs.libres).map(x => x[0].toUpperCase() + x.slice(1)).join(', ')} · <a href="#/reglages" data-act="libres-raz" style="text-decoration:underline">tout remettre</a>` : 'Dans le lecteur, le bouton 🛡 la retire pour un lecteur précis.'}</span></div><button class="interrupteur ${S.prefs.sandbox ? 'on' : ''}" data-act="pref-bool" data-cle="sandbox" aria-label="Bloquer les pubs"></button></div>
       ${S.local ? `<div class="pref"><div><b>Notifier les nouveaux épisodes</b><span>Animes de ta liste et en cours → PC + iPhone (Bark).</span></div><button class="interrupteur ${C.notifs !== false ? 'on' : ''}" data-act="notifs" aria-label="Notifications"></button></div>` : ''}
     </div>
     ${S.local ? `<div class="bloc" id="bloc-tel"><h2>${ICO.tel} Sur l'iPhone</h2><p>Kizuna en appli sur l'écran d'accueil, branchée sur ce PC (qui doit rester allumé).</p><div id="tel" class="squelette" style="height:120px"></div></div>` : `
@@ -905,7 +922,13 @@ document.addEventListener('click', async ev => {
     case 'l-suiv': epSuivant(1); break;
     case 'l-prec': epSuivant(-1); break;
     case 'l-vu': marquerVu(S.lecteur, S.lecteur.eps[S.lecteur.i], true); break;
-    case 'l-pubs': S.prefs.sandbox = !S.prefs.sandbox; sauverPrefs(); toast(S.prefs.sandbox ? 'Pubs bloquées' : 'Blocage des pubs désactivé (compatibilité)'); jouer(S.lecteur.i, S.lecteur.li); break;
+    case 'l-pubs': {
+      const k = cleLecteur(); S.prefs.libres = S.prefs.libres || {};
+      if (protege()) { S.prefs.libres[k] = true; toast(`Protection retirée pour ${nomLecteur()} (retenu)`); }
+      else { delete S.prefs.libres[k]; S.prefs.sandbox = true; toast(`Pubs de nouveau bloquées sur ${nomLecteur()}`); }
+      sauverPrefs(); jouer(S.lecteur.i, S.lecteur.li); break;
+    }
+    case 'libres-raz': S.prefs.libres = {}; sauverPrefs(); toast('Protection remise sur tous les lecteurs'); vueReglages(); break;
     case 'l-ecran': { const c = $('#l-scene'); (document.fullscreenElement ? document.exitFullscreen() : (c.requestFullscreen || c.webkitRequestFullscreen).call(c))?.catch?.(() => {}); break; }
   }
 });
@@ -967,6 +990,7 @@ function coquille() {
         <button class="btn petit verre" data-act="l-vu">${ICO.check} Vu</button>
         <span class="ecart"></span>
         <span class="synchro" id="l-sync"></span>
+        <span class="astuce" id="l-astuce"></span>
         <button class="btn petit verre rond" id="l-pubs" data-act="l-pubs">${ICO.bouclier}</button>
         <button class="btn petit verre rond" data-act="l-ecran" title="Plein écran (F)">${ICO.ecran}</button>
       </div>

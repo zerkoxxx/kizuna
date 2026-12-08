@@ -423,3 +423,5 @@ button.chip:hover, a.chip:hover { color: #fff; border-color: var(--ligne2); }
 }
 @media (hover: none) { .carte:hover .vignette { transform: none; } .rangee:hover .fleche { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+.astuce { font-size: 12px; color: var(--pale); white-space: nowrap; }
+@media (max-width: 820px) { .astuce { display: none; } }
